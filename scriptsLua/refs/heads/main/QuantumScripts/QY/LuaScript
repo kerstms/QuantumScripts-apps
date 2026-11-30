@@ -1,7 +1,33 @@
--- QuantumOS | Instalador de archivos en el workspace
--- Crea la carpeta "QuantumOS Scripts" y guarda dentro menu.png y button.png
+-- QuantumOS scripts mm2 protect
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
 
-local FOLDER = "QuantumOS Scripts"
+-- Padre seguro para la GUI (CoreGui falla en algunos executors)
+local function guiParent()
+    local ok, parent = pcall(function() return (gethui and gethui()) or game:GetService("CoreGui") end)
+    if ok and parent then return parent end
+    return LocalPlayer:WaitForChild("PlayerGui")
+end
+local GUI_PARENT = guiParent()
+
+-- Evitar duplicados si lo ejecutas dos veces
+for _, n in ipairs({"QuantumSplash", "QuantumMenu"}) do
+    local old = GUI_PARENT:FindFirstChild(n)
+    if old then old:Destroy() end
+end
+
+local State = {
+    SpeedGlitch = false, GlitchSpeed = 100,
+    AirSpeed = false, AirSpeedValue = 50,
+    ESP = false,
+    Aura = false, AuraColor = Color3.fromRGB(255, 215, 0),
+}
 
 -- Decodificador Base64 (sin depender de funciones del executor)
 local B = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -2158,21 +2184,429 @@ bmdfQ2FwdHVyZV9JbmZvU2NyZWVuc2hvdFNFRkhrAAAAAQAAAAAAUQwmAAAAJgAAABgAAABTRUZU
 ]],
 }
 
-if not isfolder(FOLDER) then makefolder(FOLDER) end
 
-local ok, fail = 0, 0
-for name, b64 in pairs(FILES) do
-    local success, err = pcall(function()
-        writefile(FOLDER .. "/" .. name, decode(b64))
-    end)
-    if success then ok = ok + 1 else fail = fail + 1; warn("Error en " .. name .. ": " .. tostring(err)) end
+-- ========== PANTALLA DE CARGA ==========
+local FOLDER = "QuantumOS Scripts"
+
+local SplashGui = Instance.new("ScreenGui")
+SplashGui.Name = "QuantumSplash"
+SplashGui.ResetOnSpawn = false
+SplashGui.IgnoreGuiInset = true
+SplashGui.DisplayOrder = 999
+SplashGui.Parent = GUI_PARENT
+
+local SplashBg = Instance.new("Frame", SplashGui)
+SplashBg.Size = UDim2.new(1, 0, 1, 0)
+SplashBg.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+SplashBg.BorderSizePixel = 0
+
+local Logo = Instance.new("TextLabel", SplashBg)
+Logo.Size = UDim2.new(1, 0, 0, 50)
+Logo.Position = UDim2.new(0, 0, 0.4, 0)
+Logo.BackgroundTransparency = 1
+Logo.Text = "QUANTUM OS"
+Logo.TextColor3 = Color3.fromRGB(138, 43, 226)
+Logo.Font = Enum.Font.GothamBlack
+Logo.TextSize = 40
+
+local BarBg = Instance.new("Frame", SplashBg)
+BarBg.Size = UDim2.new(0, 220, 0, 5)
+BarBg.Position = UDim2.new(0.5, -110, 0.6, 0)
+BarBg.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+BarBg.BorderSizePixel = 0
+Instance.new("UICorner", BarBg).CornerRadius = UDim.new(1, 0)
+
+local BarFill = Instance.new("Frame", BarBg)
+BarFill.Size = UDim2.new(0, 0, 1, 0)
+BarFill.BackgroundColor3 = Color3.fromRGB(138, 43, 226)
+BarFill.BorderSizePixel = 0
+Instance.new("UICorner", BarFill).CornerRadius = UDim.new(1, 0)
+
+local StatusLbl = Instance.new("TextLabel", SplashBg)
+StatusLbl.Size = UDim2.new(1, 0, 0, 20)
+StatusLbl.Position = UDim2.new(0, 0, 0.6, 14)
+StatusLbl.BackgroundTransparency = 1
+StatusLbl.Text = "Iniciando..."
+StatusLbl.TextColor3 = Color3.fromRGB(160, 160, 170)
+StatusLbl.Font = Enum.Font.Gotham
+StatusLbl.TextSize = 13
+
+local function setProgress(p, text)
+    StatusLbl.Text = text
+    TweenService:Create(BarFill, TweenInfo.new(0.35, Enum.EasingStyle.Quad), {Size = UDim2.new(p, 0, 1, 0)}):Play()
 end
 
-pcall(function()
-    game:GetService("StarterGui"):SetCore("SendNotification", {
-        Title = "QuantumOS",
-        Text = ok .. " archivos guardados, " .. fail .. " errores",
-        Duration = 5
-    })
+-- Bloquea toques mientras carga
+local Block = Instance.new("TextButton", SplashGui)
+Block.Size = UDim2.new(1, 0, 1, 0)
+Block.BackgroundTransparency = 1
+Block.Text = ""
+Block.Modal = true
+
+-- ========== 2. MENÚ ==========
+local MainGui = Instance.new("ScreenGui")
+MainGui.Name = "QuantumMenu"
+MainGui.ResetOnSpawn = false
+MainGui.Enabled = false
+MainGui.Parent = GUI_PARENT
+
+local MainFrame = Instance.new("Frame", MainGui)
+MainFrame.Size = UDim2.new(0, 360, 0, 380)
+MainFrame.Position = UDim2.new(0.5, -180, 0.5, -190)
+MainFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 12)
+
+local TopBar = Instance.new("Frame", MainFrame)
+TopBar.Size = UDim2.new(1, 0, 0, 40)
+TopBar.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+TopBar.BorderSizePixel = 0
+Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 12)
+
+local Title = Instance.new("TextLabel", TopBar)
+Title.Size = UDim2.new(1, -60, 1, 0)
+Title.Position = UDim2.new(0, 15, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "QuantumOS | MM2"
+Title.TextColor3 = Color3.fromRGB(138, 43, 226)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 16
+Title.TextXAlignment = Enum.TextXAlignment.Left
+
+local CloseBtn = Instance.new("TextButton", TopBar)
+CloseBtn.Size = UDim2.new(0, 30, 0, 30)
+CloseBtn.Position = UDim2.new(1, -35, 0, 5)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(150, 0, 0)
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CloseBtn.Font = Enum.Font.GothamBold
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 8)
+CloseBtn.MouseButton1Click:Connect(function() MainFrame.Visible = false end)
+
+-- Botón flotante para reabrir el menú
+local OpenBtn = Instance.new("TextButton", MainGui)
+OpenBtn.Size = UDim2.new(0, 50, 0, 50)
+OpenBtn.Position = UDim2.new(0, 15, 0.5, -25)
+OpenBtn.BackgroundColor3 = Color3.fromRGB(138, 43, 226)
+OpenBtn.Text = "Q"
+OpenBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+OpenBtn.Font = Enum.Font.GothamBlack
+OpenBtn.TextSize = 22
+Instance.new("UICorner", OpenBtn).CornerRadius = UDim.new(1, 0)
+OpenBtn.MouseButton1Click:Connect(function() MainFrame.Visible = not MainFrame.Visible end)
+
+local TabContainer = Instance.new("Frame", MainFrame)
+TabContainer.Size = UDim2.new(1, -20, 0, 30)
+TabContainer.Position = UDim2.new(0, 10, 0, 50)
+TabContainer.BackgroundTransparency = 1
+
+local function CreateTab(name, posX)
+    local btn = Instance.new("TextButton", TabContainer)
+    btn.Size = UDim2.new(0, 100, 1, 0)
+    btn.Position = UDim2.new(0, posX, 0, 0)
+    btn.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+    btn.Text = name
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.Font = Enum.Font.Gotham
+    btn.TextSize = 14
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+    return btn
+end
+local TabMy = CreateTab("My", 0)
+local TabVisuals = CreateTab("Visuals", 110)
+
+local function CreatePage()
+    local page = Instance.new("ScrollingFrame", MainFrame)
+    page.Size = UDim2.new(1, -20, 1, -100)
+    page.Position = UDim2.new(0, 10, 0, 90)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 3
+    page.CanvasSize = UDim2.new(0, 0, 0, 0)
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    local layout = Instance.new("UIListLayout", page)
+    layout.Padding = UDim.new(0, 8)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    return page
+end
+
+local PageMy = CreatePage()
+local PageVisuals = CreatePage()
+PageVisuals.Visible = false
+
+TabMy.MouseButton1Click:Connect(function() PageMy.Visible = true; PageVisuals.Visible = false end)
+TabVisuals.MouseButton1Click:Connect(function() PageMy.Visible = false; PageVisuals.Visible = true end)
+
+-- ========== 3. FUNCIONES DE UI ==========
+local function CreateToggle(parent, text, default, callback)
+    local f = Instance.new("Frame", parent)
+    f.Size = UDim2.new(1, -10, 0, 45)
+    f.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    f.BorderSizePixel = 0
+    Instance.new("UICorner", f).CornerRadius = UDim.new(0, 8)
+
+    local l = Instance.new("TextLabel", f)
+    l.Size = UDim2.new(1, -70, 1, 0)
+    l.Position = UDim2.new(0, 15, 0, 0)
+    l.BackgroundTransparency = 1
+    l.Text = text
+    l.TextColor3 = Color3.fromRGB(255, 255, 255)
+    l.Font = Enum.Font.Gotham
+    l.TextSize = 14
+    l.TextXAlignment = Enum.TextXAlignment.Left
+
+    local sw = Instance.new("Frame", f)
+    sw.Size = UDim2.new(0, 50, 0, 28)
+    sw.Position = UDim2.new(1, -65, 0.5, -14)
+    sw.BackgroundColor3 = default and Color3.fromRGB(138, 43, 226) or Color3.fromRGB(50, 50, 50)
+    sw.BorderSizePixel = 0
+    Instance.new("UICorner", sw).CornerRadius = UDim.new(1, 0)
+
+    local c = Instance.new("Frame", sw)
+    c.Size = UDim2.new(0, 24, 0, 24)
+    c.Position = default and UDim2.new(1, -26, 0.5, -12) or UDim2.new(0, 2, 0.5, -12)
+    c.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    c.BorderSizePixel = 0
+    Instance.new("UICorner", c).CornerRadius = UDim.new(1, 0)
+
+    local isOn = default
+    local click = Instance.new("TextButton", f)
+    click.Size = UDim2.new(1, 0, 1, 0)
+    click.BackgroundTransparency = 1
+    click.Text = ""
+    click.MouseButton1Click:Connect(function()
+        isOn = not isOn
+        TweenService:Create(sw, TweenInfo.new(0.2), {BackgroundColor3 = isOn and Color3.fromRGB(138, 43, 226) or Color3.fromRGB(50, 50, 50)}):Play()
+        TweenService:Create(c, TweenInfo.new(0.2), {Position = isOn and UDim2.new(1, -26, 0.5, -12) or UDim2.new(0, 2, 0.5, -12)}):Play()
+        callback(isOn)
+    end)
+end
+
+local function CreateSlider(parent, text, min, max, default, callback)
+    local f = Instance.new("Frame", parent)
+    f.Size = UDim2.new(1, -10, 0, 55)
+    f.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    f.BorderSizePixel = 0
+    Instance.new("UICorner", f).CornerRadius = UDim.new(0, 8)
+
+    local l = Instance.new("TextLabel", f)
+    l.Size = UDim2.new(1, -30, 0, 25)
+    l.Position = UDim2.new(0, 15, 0, 0)
+    l.BackgroundTransparency = 1
+    l.Text = text .. ": " .. default
+    l.TextColor3 = Color3.fromRGB(255, 255, 255)
+    l.Font = Enum.Font.Gotham
+    l.TextSize = 14
+    l.TextXAlignment = Enum.TextXAlignment.Left
+
+    local bar = Instance.new("Frame", f)
+    bar.Size = UDim2.new(1, -30, 0, 6)
+    bar.Position = UDim2.new(0, 15, 1, -15)
+    bar.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+    bar.BorderSizePixel = 0
+    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+
+    local fill = Instance.new("Frame", bar)
+    fill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
+    fill.BackgroundColor3 = Color3.fromRGB(138, 43, 226)
+    fill.BorderSizePixel = 0
+    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+    local dragging = false
+    local function update(x)
+        local p = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+        fill.Size = UDim2.new(p, 0, 1, 0)
+        local v = math.floor(min + (max - min) * p)
+        l.Text = text .. ": " .. v
+        callback(v)
+    end
+    bar.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            update(i.Position.X)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragging = false end
+    end)
+    UserInputService.InputChanged:Connect(function(i)
+        if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+            update(i.Position.X)
+        end
+    end)
+end
+
+local function CreateButton(parent, text, callback)
+    local b = Instance.new("TextButton", parent)
+    b.Size = UDim2.new(1, -10, 0, 40)
+    b.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    b.Text = text
+    b.TextColor3 = Color3.fromRGB(255, 255, 255)
+    b.Font = Enum.Font.Gotham
+    b.TextSize = 14
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+    b.MouseButton1Click:Connect(callback)
+    return b
+end
+
+local function CreateTitle(parent, text)
+    local t = Instance.new("TextLabel", parent)
+    t.Size = UDim2.new(1, -10, 0, 30)
+    t.BackgroundTransparency = 1
+    t.Text = text
+    t.TextColor3 = Color3.fromRGB(255, 215, 0)
+    t.Font = Enum.Font.GothamBold
+    t.TextSize = 16
+    t.TextXAlignment = Enum.TextXAlignment.Left
+end
+
+-- ========== 4. CONTENIDO ==========
+CreateToggle(PageMy, "Speed Glitch (Al saltar)", false, function(v) State.SpeedGlitch = v end)
+CreateSlider(PageMy, "Velocidad del Glitch", 1, 7000, 100, function(v) State.GlitchSpeed = v end)
+CreateToggle(PageMy, "Air Speed (Velocidad en el aire)", false, function(v) State.AirSpeed = v end)
+CreateSlider(PageMy, "Velocidad en el Aire", 1, 7000, 50, function(v) State.AirSpeedValue = v end)
+CreateToggle(PageMy, "ESP", false, function(v) State.ESP = v end)
+
+CreateTitle(PageVisuals, "Auras")
+CreateToggle(PageVisuals, "Activar Aura", false, function(v) State.Aura = v end)
+CreateButton(PageVisuals, "Cambiar Color de Aura", function()
+    State.AuraColor = Color3.fromRGB(math.random(0, 255), math.random(0, 255), math.random(0, 255))
 end)
-print("[QuantumOS] Guardados: " .. ok .. " | Errores: " .. fail) 
+
+CreateTitle(PageVisuals, "Shaders")
+CreateToggle(PageVisuals, "Shader Neón (Iluminación)", false, function(v)
+    if v then
+        Lighting.Ambient = Color3.fromRGB(0, 0, 0)
+        Lighting.OutdoorAmbient = Color3.fromRGB(138, 43, 226)
+        Lighting.Brightness = 2
+    else
+        Lighting.Ambient = Color3.fromRGB(128, 128, 128)
+        Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
+        Lighting.Brightness = 1
+    end
+end)
+
+CreateButton(PageVisuals, "Vista Previa de Aura", function()
+    pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = State.Aura and "Aura Activada" or "Aura Desactivada",
+            Text = State.Aura and ("Color actual: " .. tostring(State.AuraColor)) or "Activa el aura para verla.",
+            Duration = 3
+        })
+    end)
+end)
+
+-- ========== 5. LÓGICA ==========
+local ESPObjects = {}
+local AuraPart = nil
+
+RunService.Heartbeat:Connect(function()
+    pcall(function()
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hum then return end
+
+        if State.SpeedGlitch and hum:GetState() == Enum.HumanoidStateType.Jumping then
+            hum.WalkSpeed = State.GlitchSpeed
+        elseif State.AirSpeed and hrp and math.abs(hrp.Velocity.Y) > 0.5 then
+            hum.WalkSpeed = State.AirSpeedValue
+        elseif hum.WalkSpeed ~= 16 and not State.SpeedGlitch and not State.AirSpeed then
+            hum.WalkSpeed = 16
+        end
+
+        if State.Aura and hrp then
+            if not AuraPart or not AuraPart.Parent then
+                AuraPart = Instance.new("Part")
+                AuraPart.Name = "QuantumAura"
+                AuraPart.Size = Vector3.new(4, 8, 4)
+                AuraPart.Transparency = 0.5
+                AuraPart.Material = Enum.Material.Neon
+                AuraPart.CanCollide = false
+                AuraPart.Massless = true
+                AuraPart.CFrame = hrp.CFrame
+                AuraPart.Parent = char
+                local weld = Instance.new("WeldConstraint", AuraPart)
+                weld.Part0 = hrp
+                weld.Part1 = AuraPart
+            end
+            AuraPart.Color = State.AuraColor
+        elseif AuraPart then
+            AuraPart:Destroy()
+            AuraPart = nil
+        end
+    end)
+end)
+
+RunService.RenderStepped:Connect(function()
+    pcall(function()
+        if not State.ESP or not Drawing then
+            for _, v in pairs(ESPObjects) do v:Remove() end
+            ESPObjects = {}
+            return
+        end
+        for _, p in pairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("Head") then
+                if not ESPObjects[p.Name] then
+                    local t = Drawing.new("Text")
+                    t.Size = 16
+                    t.Center = true
+                    t.Outline = true
+                    ESPObjects[p.Name] = t
+                end
+                local pos, onScreen = Camera:WorldToViewportPoint(p.Character.Head.Position)
+                local t = ESPObjects[p.Name]
+                if onScreen then
+                    t.Position = Vector2.new(pos.X, pos.Y)
+                    t.Text = p.Name
+                    t.Color = Color3.fromRGB(0, 255, 0)
+                    t.Visible = true
+                else
+                    t.Visible = false
+                end
+            end
+        end
+    end)
+end)
+
+-- ========== CARGA: archivos + menú, luego notificación ==========
+task.spawn(function()
+    setProgress(0.1, "Preparando carpeta...")
+    local okF, errF = pcall(function()
+        if not isfolder(FOLDER) then makefolder(FOLDER) end
+    end)
+    task.wait(0.4)
+
+    local names, total = {}, 0
+    for name in pairs(FILES) do total = total + 1; names[#names + 1] = name end
+    table.sort(names)
+
+    local saved, failed = 0, 0
+    for idx, name in ipairs(names) do
+        setProgress(0.1 + 0.6 * ((idx - 1) / total), "Guardando " .. name .. "...")
+        local ok, err = pcall(function()
+            writefile(FOLDER .. "/" .. name, decode(FILES[name]))
+        end)
+        if ok then saved = saved + 1 else failed = failed + 1; warn("[QuantumOS] Error en " .. name .. ": " .. tostring(err)) end
+        task.wait(0.3)
+    end
+
+    setProgress(0.85, "Cargando menú...")
+    task.wait(0.5)
+    setProgress(1, "Listo")
+    task.wait(0.6)
+
+    SplashGui:Destroy()
+    MainGui.Enabled = true
+
+    pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "QuantumOS",
+            Text = "Menú cargado. " .. saved .. " archivos guardados, " .. failed .. " errores.",
+            Duration = 5
+        })
+    end)
+    print("[QuantumOS] Menú cargado | Archivos: " .. saved .. " | Errores: " .. failed)
+end) 
